@@ -19,6 +19,8 @@ import { MantenimientoPreventivo } from './MantenimientoPreventivo'
 import { MiSuscripcion } from './MiSuscripcion'
 import { Registro } from './Registro'
 import { ReportarFalla } from './ReportarFalla'
+import { RespaldosLocales } from './RespaldosLocales'
+import { esEscritorio } from './escritorio'
 import { OrdenesTrabajo } from './OrdenesTrabajo'
 import type { BorradorEquipo } from './FormularioEquipo'
 import { etiquetasRol } from './activos'
@@ -106,7 +108,7 @@ function LayoutProtegido({ alSalir, puedeVerOrdenes, puedeVerInventario, puedeVe
               <p className="rol">{etiquetasRol[estado.usuario.rol]}{puedeLeer && !puedeEscribir ? ' · Equipos: solo lectura' : ''}</p>
             </div>
             <BotonTema />
-            <AjustesInterfaz />
+            <AjustesInterfaz mostrarRespaldos={estado.usuario.rol === 'JEFATURA' && esEscritorio()} />
             <button className="boton boton-secundario" type="button" onClick={salir} disabled={saliendo}>
               <Icono nombre="salir" />
               {saliendo ? 'Cerrando sesión…' : 'Cerrar sesión'}
@@ -197,6 +199,8 @@ function Sistema() {
             <p>Los avisos de fallas están disponibles para Supervisor y Jefatura.</p>
           </section>
         )} />
+        <Route path="/ajustes/respaldos" element={rol === 'JEFATURA' && esEscritorio()
+          ? <RespaldosLocales key={usuarioId} /> : <Navigate to="/inicio" replace />} />
         <Route path="/ordenes" element={puedeVerOrdenes
           ? <OrdenesTrabajo />
           : <Navigate to={puedeLeer ? '/fallas' : '/sin-acceso'} replace />} />

@@ -3,7 +3,7 @@ import type { Rol } from './dominio.js';
 import { hashPassword } from './seguridad.js';
 import { TENANT_LEGADO_ID } from './tenants.js';
 
-const cuentas: ReadonlyArray<{ rol: Rol; rut: string; nombre: string }> = [
+export const cuentasDemo: ReadonlyArray<{ rol: Rol; rut: string; nombre: string }> = [
   { rol: 'SUPERVISOR', rut: '11111111-1', nombre: 'Supervisión Demo' },
   { rol: 'TECNICO', rut: '22222222-2', nombre: 'Mantenimiento Demo' },
   { rol: 'TRABAJADOR', rut: '33333333-3', nombre: 'Operación Demo' },
@@ -26,7 +26,7 @@ function baseVacia(db: Database.Database): boolean {
 
 export async function sembrarDemo(db: Database.Database, entorno = process.env): Promise<boolean> {
   if (!baseVacia(db)) return false;
-  const claves = cuentas.map(({ rol }) => {
+  const claves = cuentasDemo.map(({ rol }) => {
     const variable = 'DEMO_PASSWORD_' + rol;
     const clave = entorno[variable];
     if (!clave || clave.trim().length < 16 || Buffer.byteLength(clave) > 72) {
@@ -42,7 +42,7 @@ export async function sembrarDemo(db: Database.Database, entorno = process.env):
     db.prepare('UPDATE tenants SET nombre_empresa = ? WHERE id = ?').run('Manufacturas Andina · Demo', TENANT_LEGADO_ID);
     const usuario = db.prepare(`INSERT INTO usuarios(tenant_id,rut,nombre,rol,password_hash,activo)
       VALUES(?,?,?,?,?,1)`);
-    for (const [i, cuenta] of cuentas.entries()) {
+    for (const [i, cuenta] of cuentasDemo.entries()) {
       usuario.run(TENANT_LEGADO_ID, cuenta.rut, cuenta.nombre, cuenta.rol, hashes[i]);
     }
     const ahora = new Date().toISOString();

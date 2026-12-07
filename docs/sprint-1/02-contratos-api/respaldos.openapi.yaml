@@ -1,0 +1,56 @@
+openapi: 3.1.0
+info:
+  title: SIGEM — Respaldos locales
+  version: 1.0.0
+  description: Solo en la aplicación de escritorio, para una instalación con una única empresa y rol JEFATURA.
+servers: [{url: /api}]
+security: [{bearerAuth: []}]
+paths:
+  /respaldos/exportar:
+    get:
+      operationId: exportarRespaldo
+      summary: Descargar una instantánea de la base SQLite y el directorio de fotos.
+      responses:
+        '200':
+          description: ZIP SIGEM v1, máximo 128 MiB. Descarga privada.
+          content:
+            application/zip: {}
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+  /respaldos/restaurar:
+    post:
+      operationId: restaurarRespaldo
+      summary: Verificar y reemplazar los datos locales por los del ZIP.
+      description: Requiere un respaldo de esquema compatible. Invalida todas las sesiones tras restaurar.
+      requestBody:
+        required: true
+        content:
+          application/zip: {}
+      responses:
+        '204': { description: Base y fotos restauradas. Iniciar sesión de nuevo. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    ErrorRespuesta:
+      type: object
+      required: [codigo, mensaje]
+      properties:
+        codigo: {type: string}
+        mensaje: {type: string}
+  responses:
+    Error:
+      description: Motivo del rechazo. Un ZIP inválido o de varias empresas no reemplaza los datos.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorRespuesta' }

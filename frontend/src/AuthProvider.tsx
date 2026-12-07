@@ -142,6 +142,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIntento((anterior) => anterior + 1)
   }
 
+  function terminarSesionRestaurada() {
+    descartarSesion('Respaldo restaurado. Ingresa con una cuenta guardada en el respaldo.')
+  }
+
   const rol = estado.tipo === 'activa' ? estado.usuario.rol : null
   const plan = estado.tipo === 'activa' ? estado.usuario.plan : null
   const puedeEscribir = rol === 'SUPERVISOR' || rol === 'JEFATURA'
@@ -149,7 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      estado, plan, puedeLeer, puedeEscribir, iniciarSesion, cerrarSesion, reintentar, actualizarUsuario, solicitar,
+      estado, plan, puedeLeer, puedeEscribir, iniciarSesion, cerrarSesion, terminarSesionRestaurada, reintentar, actualizarUsuario, solicitar,
     }}>
       {children}
     </AuthContext.Provider>

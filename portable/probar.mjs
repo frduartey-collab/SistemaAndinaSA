@@ -1,46 +1,46 @@
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import assert from 'node:assert/strict';
 
 const root = process.argv[2];
-const folder = mkdtempSync(join(tmpdir(), 'sigem-portable-'));
-const env = { ...process.env, HOME: folder, LOCALAPPDATA: folder, SIGEM_NO_ABRIR: '1' };
-const node = join(root, process.platform === 'win32' ? 'node.exe' : 'node');
-const child = spawn(node, [join(root, 'iniciar.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-let errors = '';
-child.stderr.on('data', value => { errors += value; });
+const local = await mkdtemp(join(tmpdir(), 'sigem-prueba-'));
+const clave = randomBytes(32).toString('hex');
+const proceso = fork(join(root, 'iniciar.mjs'), [], {
+  cwd: root, execPath: join(root, process.platform === 'win32' ? 'node.exe' : 'node'),
+  execArgv: [], env: { ...process.env, SIGEM_DIRECTORIO_LOCAL: local, SIGEM_CLAVE_VENTANA: clave },
+  stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+});
+const fin = once(proceso, 'exit');
+const limite = setTimeout(() => proceso.kill('SIGKILL'), 45_000);
 try {
-  const port = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('SIGEM no inició: ' + errors)), 30000);
-    child.on('error', reject);
-    child.on('exit', code => reject(new Error('SIGEM terminó: ' + code + ' ' + errors)));
-    child.stdout.on('data', chunk => {
-      const match = /SIGEM_LISTO=(\d+)/.exec(String(chunk));
-      if (match) { clearTimeout(timer); resolve(match[1]); }
-    });
-  });
-  const local = process.platform === 'win32' ? join(folder, 'SIGEM') : join(folder, 'Library', 'Application Support', 'SIGEM');
-  const credentials = JSON.parse(readFileSync(join(local, 'credenciales-demo.json')));
-  const base = 'http://127.0.0.1:' + port;
-  const page = await fetch(base + '/login');
-  assert.equal(page.status, 200);
-  const login = await fetch(base + '/api/auth/login', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rut: '11111111-1', password: credentials.claves.SUPERVISOR }),
+  const [aviso] = await Promise.race([once(proceso, 'message'), fin.then(() => { throw new Error('El servidor salió antes de estar listo.'); })]);
+  const url = 'http://127.0.0.1:' + aviso.puerto;
+  assert.equal((await fetch(url + '/login')).status, 403);
+  const headers = { 'X-Sigem-Ventana': clave };
+  const respuesta = await fetch(url + '/login', { headers });
+  assert.equal(respuesta.status, 200);
+  assert.match(await respuesta.text(), /<html/i);
+  const { claves } = JSON.parse(await readFile(join(local, 'credenciales-demo.json'), 'utf8'));
+  const login = await fetch(url + '/api/auth/login', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rut: '11111111-1', password: claves.SUPERVISOR }),
   });
   assert.equal(login.status, 200);
-  const session = await login.json();
-  const list = await fetch(base + '/api/activos', { headers: { Authorization: 'Bearer ' + session.token } });
-  assert.equal((await list.json()).total, 2);
-  console.log('SIGEM inició y se verificaron la sesión y los dos equipos de demostración.');
+  const { token } = await login.json();
+  const catalogo = await fetch(url + '/api/activos', { headers: { ...headers, Authorization: 'Bearer ' + token } });
+  assert.equal((await catalogo.json()).total, 2);
+  proceso.disconnect();
+  assert.deepEqual(await fin, [0, null]);
+  await assert.rejects(fetch(url + '/login', { headers }));
+  console.log('Paquete verificado: acceso exclusivo de ventana, login, catálogo, cierre de Node y puerto liberado.');
 } finally {
-  if (process.platform === 'win32') {
-    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-  } else {
-    child.kill('SIGTERM');
-  }
-  await new Promise(resolve => child.once('exit', resolve));
-  try { rmSync(folder, { recursive: true, force: true }); } catch {}
+  clearTimeout(limite);
+  if (proceso.connected) proceso.disconnect();
+  if (proceso.exitCode === null && !proceso.signalCode) proceso.kill('SIGKILL');
+  await fin;
+  await rm(local, { recursive: true, force: true });
 }

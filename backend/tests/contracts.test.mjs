@@ -19,11 +19,13 @@ const dashboard = parse(read('docs/sprint-1/02-contratos-api/dashboard.openapi.y
 const suscripciones = parse(read('docs/sprint-1/02-contratos-api/suscripciones.openapi.yaml'));
 const usuarios = parse(read('docs/sprint-1/02-contratos-api/usuarios.openapi.yaml'));
 const erp = parse(read('docs/sprint-1/02-contratos-api/erp.openapi.yaml'));
+const respaldos = parse(read('docs/sprint-1/02-contratos-api/respaldos.openapi.yaml'));
 
 test('CONTRATOS: las rutas del código coinciden con OpenAPI', () => {
   const methods = ['get', 'post', 'patch', 'delete', 'put'];
-  const expected = [auth, activos, fallas, ordenes, repuestos, notificaciones, sedes, preventivos, dashboard, suscripciones, usuarios, erp].flatMap(doc => Object.entries(doc.paths).flatMap(([path, ops]) => Object.keys(ops).filter(m => methods.includes(m)).map(m => m.toUpperCase() + ' ' + path))).sort();
-  const actual = [...read('backend/src/app.ts').matchAll(/app\.(get|post|patch|delete|put)\('([^']+)'/g)]
+  const expected = [auth, activos, fallas, ordenes, repuestos, notificaciones, sedes, preventivos, dashboard, suscripciones, usuarios, erp, respaldos].flatMap(doc => Object.entries(doc.paths).flatMap(([path, ops]) => Object.keys(ops).filter(m => methods.includes(m)).map(m => m.toUpperCase() + ' ' + path))).sort();
+  const rutas = ['app', 'credenciales-demo', 'respaldos'].map(modulo => read('backend/src/' + modulo + '.ts')).join('\n');
+  const actual = [...rutas.matchAll(/app\.(get|post|patch|delete|put)\('([^']+)'/g)]
     .map(([,method,path]) => method.toUpperCase() + ' ' + path.replace(/:([a-zA-Z]+)(?=\/|$)/g, '{$1}')).sort();
   assert.deepEqual(actual, expected);
 });
@@ -45,6 +47,7 @@ test('CONTRATOS: requeridos de auth, equipo y rechazo de campos inesperados', ()
   assert.equal(esquema('activos','ActivoCrearSolicitud')({codigo:'EQ-0001',nombre:'Bomba',ubicacion:'A',criticidad:'ALTA',sql:'DROP'}), false);
 });
 test('CONTRATOS: las respuestas 204 no tienen cuerpo definido', () => {
+  assert.equal(respaldos.paths['/respaldos/restaurar'].post.responses['204'].content, undefined);
   assert.equal(auth.paths['/auth/logout'].post.responses['204'].content, undefined);
   assert.equal(activos.paths['/activos/{id}'].delete.responses['204'].content, undefined);
   assert.equal(repuestos.paths['/repuestos/{id}'].delete.responses['204'].content, undefined);

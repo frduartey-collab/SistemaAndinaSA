@@ -1,8 +1,10 @@
 import express, { type Request, type Response, type NextFunction, type ErrorRequestHandler } from 'express';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import { montarRespaldos } from './respaldos.js';
 import { montarWeb } from './web.js';
 import { Dashboard } from './dashboard.js';
+import { montarCredencialesDemo } from './credenciales-demo.js';
 import { Datos } from './datos.js';
 import { Fallas } from './fallas.js';
 import { OrdenesTrabajo } from './ordenes.js';
@@ -31,6 +33,7 @@ import type {
 } from './dominio.js';
 
 interface Options {
+  escritorio?: boolean;
   frontendDir?: string;
   uploadsDir?: string;
   proxyRender?: boolean;
@@ -84,6 +87,11 @@ export async function crearAplicacion(options: Options) {
   app.disable('x-powered-by');
   app.set('trust proxy', options.proxyRender ? 1 : false);
   app.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
+
+  montarCredencialesDemo(app, () => datos.db, options.escritorio === true);
+
+  const comprobarGeneracion = options.escritorio && options.uploadsDir && datos.path !== ':memory:'
+    ? montarRespaldos(app, datos, options.uploadsDir, autenticado, soloJefatura) : undefined;
 
   // Solo este endpoint admite fotos codificadas y autoriza antes de leer el cuerpo.
   app.post('/fallas', autenticado, accesoFallas, express.json({ limit: '21mb', strict: true }), (req, res) => {
@@ -169,6 +177,7 @@ export async function crearAplicacion(options: Options) {
     if (datos.intentos(rut, now()) >= max) bloqueado(rut, res);
     const user = datos.usuarioPorRut(input.rut);
     const correct = await verificarPassword(input.password, user?.passwordHash ?? dummy);
+    comprobarGeneracion?.(res.locals.generacion);
     if (datos.intentos(rut, now()) >= max) bloqueado(rut, res);
     if (!user || !correct) {
       datos.fallarLogin(rut, now(), windowMs);
@@ -182,6 +191,7 @@ export async function crearAplicacion(options: Options) {
     }
     if (user.passwordHash.startsWith('scrypt$') && Buffer.byteLength(input.password) <= 72) {
       const hash = await hashPassword(input.password);
+      comprobarGeneracion?.(res.locals.generacion);
       datos.enTenant(tenant.id, () => datos.actualizarPassword(user.id, hash));
     }
     const id = randomUUID();
@@ -244,6 +254,7 @@ export async function crearAplicacion(options: Options) {
 
     verificarRutLibre();
     const passwordHash = await hashPassword(input.password);
+    comprobarGeneracion?.(res.locals.generacion);
     const ahora = now();
     const usuario = datos.transaccion(() => {
       verificarRutLibre();

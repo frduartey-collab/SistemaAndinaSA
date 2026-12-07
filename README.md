@@ -1,6 +1,8 @@
 # SIGEM · Manufacturas Andina S.A.
 
-SIGEM reúne el catálogo de equipos, las fallas, las órdenes de trabajo y el inventario. React y la API de Node.js se publican en un mismo origen HTTPS. SQLite y las fotografías viven en el servidor compartido.
+SIGEM reúne el catálogo de equipos, las fallas, las órdenes de trabajo y el inventario. La aplicación de escritorio guarda SQLite y las fotografías en cada computador. La guía de entrega incluye las descargas para Windows y Mac, las cuentas de prueba y el recorrido de presentación. [Abrir la guía de escritorio](ENTREGA.md).
+
+En el despliegue web, React y la API de Node.js se publican en un mismo origen HTTPS y los datos viven en el servidor compartido.
 
 ## Publicar e instalar en seis pasos
 

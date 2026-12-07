@@ -30,11 +30,12 @@ function activo(row: Row): ActivoRespuesta {
 }
 
 export class Datos {
-  readonly db: Database.Database;
+  private conexion: Database.Database;
+  get db(): Database.Database { return this.conexion; }
   private readonly tenantContexto = new AsyncLocalStorage<{ tenantId: number; sedeId: number | null }>();
 
-  constructor(path = ':memory:') {
-    this.db = abrirConexion(path);
+  constructor(readonly path = ':memory:') {
+    this.conexion = abrirConexion(path);
     this.db.exec(`
       PRAGMA foreign_keys = ON;
       PRAGMA busy_timeout = 5000;
@@ -77,7 +78,12 @@ export class Datos {
     return { id: Number(resultado.lastInsertRowid), nombre_empresa, plan, fecha_suscripcion, estado: 'ACTIVO' };
   }
 
-  close(): void { this.db.close(); }
+  close(): void { if (this.db.open) this.db.close(); }
+
+  reabrir(): void {
+    if (this.db.open) throw new Error('La conexión anterior sigue abierta.');
+    this.conexion = abrirConexion(this.path);
+  }
   transaccion<T>(run: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try { const value = run(); this.db.exec('COMMIT'); return value; }

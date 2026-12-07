@@ -182,3 +182,9 @@ SIGEM ofrece tema claro y oscuro en la portada, el acceso, el registro y las vis
 Express sirve React y los 52 endpoints de la API desde un único origen. El Blueprint de Render configura una instancia y un disco persistente para SQLite y las fotos. La carga inicial crea la empresa demo, cinco cuentas, dos equipos y dos repuestos en una transacción cuando la base está vacía. Las instalaciones existentes conservan sus datos. El mismo enlace permite abrir SIGEM en el navegador o instalarlo como aplicación. Sin red se muestra un aviso en español.
 
 Verificación local del 26 de noviembre de 2026. Compilaron TypeScript y Vite, se validaron los doce contratos y pasaron 97 pruebas. Se comprobó que una foto nueva sigue accesible al reabrir SQLite y la carpeta de archivos, que las fotos anteriores siguen siendo legibles y que un segundo arranque omite la demo. Chromium cargó el manifiesto y el service worker y mostró el aviso de desconexión. La publicación HTTPS y la instalación desde el menú de dispositivos físicos se verifican después de activar el servicio en Render.
+
+## Entrega de escritorio
+
+Electron abre SIGEM en una ventana propia y Node cierra la conexión SQLite cuando termina la aplicación. Los archivos de presentación pueden generarse con `npm run build:mac` y `npm run build:win`. El login de escritorio ofrece las cinco cuentas demo y verifica que sus claves correspondan a las cuentas locales.
+
+Jefatura puede exportar y restaurar la base y las fotos de una instalación de una sola empresa. La restauración valida el ZIP y la copia SQLite, reemplaza los archivos como un conjunto recuperable e invalida las sesiones abiertas. Se validaron los 55 endpoints de los contratos y pasaron las 103 pruebas automatizadas.

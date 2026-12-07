@@ -55,6 +55,7 @@ export type CriticidadEquipo = 'ALTA' | 'MEDIA' | 'BAJA';
 export type EstadoEquipo = 'OPERATIVO' | 'EN_FALLA' | 'EN_MANTENCIÓN' | 'FUERA_DE_SERVICIO';
 
 export interface LoginSolicitud { rut: string; password: string }
+export interface CredencialDemo extends LoginSolicitud { rol: Rol }
 export interface UsuarioSesion {
   id: number;
   rut: string;
@@ -80,6 +81,7 @@ export type CodigoError = 'RUT_INVALIDO' | 'CREDENCIALES_INVALIDAS' | 'USUARIO_I
   | 'FALLA_NO_ENCONTRADA' | 'ORDEN_DUPLICADA' | 'TECNICO_NO_DISPONIBLE'
   | 'ORDEN_NO_ENCONTRADA' | 'TRANSICION_ORDEN_INVALIDA' | 'ORDEN_YA_CERRADA'
   | 'REPUESTO_NO_ENCONTRADO' | 'REPUESTO_CON_STOCK' | 'STOCK_INSUFICIENTE'
+  | 'RESPALDO_INVALIDO' | 'RESPALDO_MULTIEMPRESA' | 'RESPALDO_OCUPADO' | 'RESPALDO_DEMASIADO_GRANDE'
   | 'FOTO_NO_ENCONTRADA' | 'NOTIFICACION_NO_ENCONTRADA'
   | 'CUPO_EQUIPOS_ALCANZADO' | 'PLAN_EMPRESA_REQUERIDO'
   | 'SEDE_NO_ENCONTRADA' | 'SEDE_DUPLICADA' | 'SEDE_EN_USO' | 'PREVENTIVO_NO_ENCONTRADO'

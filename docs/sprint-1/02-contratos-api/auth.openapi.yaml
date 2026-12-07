@@ -12,6 +12,36 @@ security:
 servers:
   - url: /api
 paths:
+  /auth/credenciales-demo:
+    get:
+      tags: [Autenticación]
+      operationId: obtenerCredencialesDemo
+      summary: Consultar las cuentas de prueba verificadas de esta instalación de escritorio
+      description: Solo admite solicitudes del mismo origen de la app local. Las claves se generan por instalación.
+      security: []
+      parameters:
+        - in: header
+          name: X-SIGEM-Demo
+          required: true
+          schema:
+            type: string
+            const: "1"
+      responses:
+        "200":
+          description: Cuentas demo activas comprobadas en la base de datos actual.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 1
+                maxItems: 5
+                items:
+                  $ref: "#/components/schemas/CredencialDemo"
+        "404":
+          description: Modo escritorio desactivado, origen ajeno o ninguna cuenta demo válida.
   /auth/login:
     post:
       tags:
@@ -226,6 +256,19 @@ components:
       pattern: ^[0-9]{7,8}-[0-9Kk]$
       examples:
         - 12345678-5
+    CredencialDemo:
+      type: object
+      additionalProperties: false
+      required: [rol, rut, password]
+      properties:
+        rol:
+          $ref: "#/components/schemas/Rol"
+        rut:
+          $ref: "#/components/schemas/Rut"
+        password:
+          type: string
+          minLength: 16
+          maxLength: 72
     LoginSolicitud:
       type: object
       additionalProperties: false

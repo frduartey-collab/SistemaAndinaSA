@@ -18,10 +18,10 @@ export function mensajeError(error: unknown, alternativa: string) {
   return error instanceof ErrorApi ? error.message : alternativa
 }
 
-export type OpcionesApi = RequestInit & { formato?: 'foto' }
+export type OpcionesApi = RequestInit & { formato?: 'foto' | 'zip' }
 
 export async function llamarApi<T>(
-  ruta: "/auth/login" | "/auth/register" | "/auth/me" | "/auth/logout" | "/activos" | `/activos?${string}` | `/activos/${number}` | "/fallas" | `/fallas?${string}`
+  ruta: "/auth/credenciales-demo" | "/auth/login" | "/auth/register" | "/auth/me" | "/auth/logout" | "/activos" | `/activos?${string}` | `/activos/${number}` | "/fallas" | `/fallas?${string}`
     | "/sedes" | `/sedes/${number}`
     | `/equipos/${number}/historial?${string}`
     | `/fallas/${number}` | `/fallas/${number}/fotos/${number}` | "/notificaciones" | `/notificaciones?${string}` | `/notificaciones/${number}/leida`
@@ -29,6 +29,7 @@ export async function llamarApi<T>(
     | "/repuestos" | `/repuestos?${string}` | `/repuestos/${number}` | `/repuestos/${number}/movimientos`
     | "/preventivos" | `/preventivos/${number}` | "/preventivos/evaluar"
     | "/dashboard/metricas" | `/dashboard/metricas?sede_id=${number}`
+    | "/respaldos/exportar" | "/respaldos/restaurar"
     | "/suscripciones" | "/suscripciones/checkout" | `/suscripciones/${number}/cancelar` | `/suscripciones/${number}/simular-pago`
     | "/usuarios" | `/usuarios/${number}/sede` | "/integraciones/erp" | "/integraciones/erp/clave",
   opciones: OpcionesApi = {},
@@ -36,8 +37,9 @@ export async function llamarApi<T>(
 ): Promise<T> {
   const { formato, ...peticion } = opciones
   const headers = new Headers(peticion.headers)
-  headers.set('Accept', formato === 'foto' ? TIPOS_FOTO.join(', ') + ', application/json' : 'application/json')
-  if (peticion.body) headers.set('Content-Type', 'application/json')
+  const tiposAceptados = formato === 'foto' ? TIPOS_FOTO : formato === 'zip' ? ['application/zip'] : []
+  headers.set('Accept', [...tiposAceptados, 'application/json'].join(', '))
+  if (peticion.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', 'Bearer ' + token)
 
   let respuesta: Response
@@ -61,6 +63,15 @@ export async function llamarApi<T>(
   }
 
   if (respuesta.status === 204) return undefined as T
+
+  if (formato === 'zip') {
+    if (respuesta.headers.get('Content-Type')?.split(';')[0] !== 'application/zip') {
+      throw new ErrorApi('La respuesta no contiene un respaldo ZIP.', respuesta.status)
+    }
+    const archivo = await respuesta.blob()
+    if (!archivo.size) throw new ErrorApi('Se recibió un respaldo vacío.', respuesta.status)
+    return archivo as T
+  }
 
   if (formato === 'foto') {
     const foto = await respuesta.blob()

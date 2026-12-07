@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { parseDocument } from 'yaml';
@@ -21,8 +21,12 @@ addFormats(ajv);
 ajv.addFormat('media-range', /^[\w!#$&^_.+-]+\/[\w!#$&^_.+*-]+(?:\s*;.*)?$/);
 const validate = ajv.compile(official);
 let operations = 0;
-for (const name of ['auth', 'activos', 'fallas', 'ordenes', 'repuestos', 'notificaciones', 'sedes', 'preventivos', 'dashboard', 'suscripciones', 'usuarios', 'erp']) {
-  const doc = parseDocument(readFileSync(resolve(root, `docs/sprint-1/02-contratos-api/${name}.openapi.yaml`), 'utf8'), { uniqueKeys: true });
+const carpeta = resolve(root, 'docs/sprint-1/02-contratos-api');
+const archivos = readdirSync(carpeta).filter(nombre => nombre.endsWith('.openapi.yaml')).sort();
+if (!archivos.length) throw new Error('No se encontraron contratos OpenAPI.');
+for (const archivo of archivos) {
+  const name = archivo.split('.')[0];
+  const doc = parseDocument(readFileSync(resolve(carpeta, archivo), 'utf8'), { uniqueKeys: true });
   if (doc.errors.length) throw new Error(doc.errors.map(e => e.message).join('\n'));
   const data = doc.toJSON();
   if (!validate(data)) throw new Error(JSON.stringify(validate.errors));

@@ -1,9 +1,7 @@
-# SIGEM portable
+# SIGEM de escritorio
 
-Cada computador guarda sus datos localmente. Descomprime el archivo completo antes de abrirlo.
+Consulta [la guía de entrega](../ENTREGA.md) para abrir SIGEM, iniciar sesión y respaldar tus datos. Cada ZIP contiene la aplicación, su ventana y su servidor local. Descomprime el ZIP completo.
 
-En Windows abre SIGEM.exe. En macOS abre SIGEM.app. SIGEM inicia su servidor local y abre el navegador. Cierra el proceso SIGEM para detener el servidor.
+Al cerrar la última ventana, SIGEM cierra su conexión con SQLite y libera el puerto local. La base y las fotos quedan en la carpeta SIGEM de Application Support en Mac o AppData local en Windows. Puedes consultar las claves de las cuentas de demostración desde el login.
 
-En una instalación nueva, la base y las claves de prueba se crean en la carpeta SIGEM dentro de AppData Local en Windows o Library/Application Support en macOS. El archivo credenciales-demo.json contiene la contraseña de cada rol. El RUT del supervisor de demostración es 11111111-1. En un Mac que ya tenga Desktop/ProyectoAndinaSA/backend/data/andina.sqlite se usa esa base y sus fotografías existentes.
-
-Los paquetes se generan en GitHub Actions y se descargan desde la ejecución Generar ejecutables. El paquete de Mac se genera para Apple Silicon y el de Windows para x64. Los ejecutables carecen de firma comercial y el sistema puede mostrar una advertencia.
+Para compilar, instala Node 24 según el rango de la raíz y ejecuta `npm ci` y `npm --prefix frontend ci`. Usa `npm run build:mac` en un Mac o `npm run build:win` en Windows. Los ZIP se guardan en `salida`. El proceso de Windows también admite compilación cruzada desde macOS con acceso a los binarios oficiales de Node. El flujo de GitHub abre el servidor empaquetado en runners nativos y verifica el cierre de Node en ambas plataformas.

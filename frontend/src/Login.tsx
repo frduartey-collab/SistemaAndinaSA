@@ -1,6 +1,8 @@
 import { Icono } from './Icono'
 import { MarcaSigem } from './MarcaSigem'
 import { BotonTema } from './TemaInterfaz'
+import { CredencialesDemo } from './CredencialesDemo'
+import { esEscritorio } from './escritorio'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router'
 import { useAuth } from './AuthContext'
@@ -127,6 +129,14 @@ export function Login() {
             {enviando ? 'Ingresando…' : 'Ingresar'}
           </button>
         </form>
+        {esEscritorio() && <CredencialesDemo bloqueado={enviando} alSeleccionar={cuenta => {
+          setRut(cuenta.rut)
+          setPassword(cuenta.password)
+          setVisible(false)
+          setErrorRut('')
+          setErrorPassword('')
+          setError('')
+        }} />}
         <p className="enlace-cuenta"><Link className="enlace-con-icono" to={rutaConPlan('/registro', plan)}><Icono nombre="cuenta" />¿No tienes cuenta? Regístrate</Link></p>
         <p className="solo-lectores" role="status">{enviando ? 'Ingresando…' : ''}</p>
       </section>

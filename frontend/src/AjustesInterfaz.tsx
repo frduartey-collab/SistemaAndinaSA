@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { Dialogo } from './Dialogo'
 import { Icono } from './Icono'
 import { useTema, type PreferenciaTema } from './TemaInterfaz'
@@ -24,7 +25,7 @@ function leerPreferencias(): Preferencias {
   }
 }
 
-export function AjustesInterfaz() {
+export function AjustesInterfaz({ mostrarRespaldos }: { mostrarRespaldos: boolean }) {
   const [preferencias, setPreferencias] = useState(leerPreferencias)
   const { preferencia: temaPreferido, cambiarTema } = useTema()
   const [borrador, setBorrador] = useState<(Preferencias & { tema: PreferenciaTema }) | null>(null)
@@ -115,6 +116,13 @@ export function AjustesInterfaz() {
               </button>
             </div>
           </form>
+          {mostrarRespaldos && (
+            <div className="ajustes-respaldos">
+              <Link className="boton boton-secundario" to="/ajustes/respaldos" onClick={() => setBorrador(null)}>
+                <Icono nombre="guardar" />Respaldos Locales
+              </Link>
+            </div>
+          )}
         </Dialogo>
       )}
     </>

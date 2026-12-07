@@ -22,6 +22,7 @@ type DatosAuth = {
   puedeEscribir: boolean
   iniciarSesion: (datos: LoginSolicitud) => Promise<void>
   cerrarSesion: () => Promise<void>
+  terminarSesionRestaurada: () => void
   reintentar: () => void
   actualizarUsuario: () => Promise<void>
   solicitar: <T>(ruta: RutaApi, opciones?: OpcionesApi) => Promise<T>
