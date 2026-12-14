@@ -1,15 +1,33 @@
 import { createHash } from 'node:crypto';
 import type { Datos } from './datos.js';
 import type {
-  CobroSuscripcion, EstadoSuscripcion, EventoPagoSuscripcion, PlanTenant,
+  CheckoutSuscripcionSolicitud, CobroSuscripcion, EstadoSuscripcion, EventoPagoSuscripcion, PlanTenant,
   ResumenSuscripcion, SuscripcionRespuesta,
 } from './dominio.js';
 import { ErrorAPI } from './errores.js';
+import { bloquesEquipos, cupoEquipos, CUOTA_CLP, PRECIO_BLOQUE_EQUIPOS_CLP } from './tarifas.js';
 
-const CUOTA_CLP: Record<PlanTenant, number> = { PARTICULAR: 54_990, EMPRESA: 600_000 };
 const PUESTA_EN_MARCHA_CLP = 2_500_000;
 const CAMPOS_SUSCRIPCION = 'id, plan, estado, monto_clp, fecha_renovacion, metodo_pago_ref, puesta_marcha_clp';
 type CanalPago = 'WEBHOOK' | 'SIMULACION';
+type SuscripcionFila = Omit<SuscripcionRespuesta, 'bloques_equipos' | 'monto_inicial_clp'>;
+
+function ampliacionAnterior(suscripcion: SuscripcionFila, activa: SuscripcionFila | undefined): SuscripcionFila | undefined {
+  if (suscripcion.estado === 'PENDIENTE' && suscripcion.plan === 'EMPRESA' && activa?.plan === 'EMPRESA') return activa;
+}
+
+function montoInicial(suscripcion: SuscripcionFila, activa: SuscripcionFila | undefined): number {
+  const anterior = ampliacionAnterior(suscripcion, activa);
+  return suscripcion.monto_clp + suscripcion.puesta_marcha_clp - (anterior?.monto_clp ?? 0);
+}
+
+function respuesta(suscripcion: SuscripcionFila, activa?: SuscripcionFila): SuscripcionRespuesta {
+  return {
+    ...suscripcion,
+    bloques_equipos: bloquesEquipos(suscripcion.plan, suscripcion.monto_clp),
+    monto_inicial_clp: suscripcion.estado === 'PENDIENTE' ? montoInicial(suscripcion, activa) : null,
+  };
+}
 
 function siguienteMes(fechaRenovacion: string | null, ahora: number): string {
   const fecha = new Date(Math.max(ahora, fechaRenovacion === null ? ahora : Date.parse(fechaRenovacion)));
@@ -78,25 +96,27 @@ export class Suscripciones {
     return this.datos.db.transaction(() => this.consultarResumen())();
   }
 
-  checkout(plan: PlanTenant, actorId: number, ahora: number): SuscripcionRespuesta {
+  checkout({ plan, bloques_equipos = 0 }: CheckoutSuscripcionSolicitud, actorId: number, ahora: number): SuscripcionRespuesta {
     return this.datos.transaccion(() => {
+      const monto = CUOTA_CLP[plan] + bloques_equipos * PRECIO_BLOQUE_EQUIPOS_CLP;
+      const activa = this.porEstado('ACTIVA');
       const pendiente = this.porEstado('PENDIENTE');
-      if (pendiente?.plan === plan) return pendiente;
-      if (pendiente) throw new ErrorAPI(409, 'CHECKOUT_PENDIENTE', 'Cancela el checkout pendiente antes de elegir otro plan.');
-      if (this.porEstado('ACTIVA')?.plan === plan) {
-        throw new ErrorAPI(409, 'PLAN_YA_ACTIVO', 'La suscripción de ese plan ya está activa.');
+      if (pendiente?.plan === plan && pendiente.monto_clp === monto) return respuesta(pendiente, activa);
+      if (pendiente) throw new ErrorAPI(409, 'CHECKOUT_PENDIENTE', 'Cancela el checkout pendiente antes de cambiar el plan o los bloques.');
+      if (activa?.plan === plan && (plan !== 'EMPRESA' || monto <= activa.monto_clp)) {
+        throw new ErrorAPI(409, 'PLAN_YA_ACTIVO', 'La suscripción ya está activa. Puedes solicitar una ampliación de cupo en Empresa.');
       }
       const cobroPuestaMarcha = this.datos.db.prepare(
         'SELECT 1 FROM cobros_suscripcion WHERE tenant_id = ? AND puesta_marcha_clp > 0',
       ).get(this.datos.tenantId);
-      const puestaMarcha = plan === 'EMPRESA' && !cobroPuestaMarcha ? PUESTA_EN_MARCHA_CLP : 0;
+      const puestaMarcha = plan === 'EMPRESA' && activa?.plan !== 'EMPRESA' && !cobroPuestaMarcha ? PUESTA_EN_MARCHA_CLP : 0;
       const nuevo = this.datos.db.prepare(`
         INSERT INTO suscripciones(tenant_id, plan, monto_clp, puesta_marcha_clp, fecha_creacion)
         VALUES (?, ?, ?, ?, ?)
-      `).run(this.datos.tenantId, plan, CUOTA_CLP[plan], puestaMarcha, new Date(ahora).toISOString());
+      `).run(this.datos.tenantId, plan, monto, puestaMarcha, new Date(ahora).toISOString());
       const id = Number(nuevo.lastInsertRowid);
       this.datos.auditar(actorId, 'SUSCRIPCION_CHECKOUT_CREADO', id, ahora);
-      return this.obtener(id);
+      return respuesta(this.obtener(id), activa);
     });
   }
 
@@ -108,7 +128,17 @@ export class Suscripciones {
         this.datos.db.prepare(`
           UPDATE suscripciones SET estado = 'CANCELADA', fecha_cancelacion = ? WHERE tenant_id = ? AND id = ?
         `).run(fecha, this.datos.tenantId, id);
-        if (suscripcion.estado === 'ACTIVA') this.fijarPlan('PARTICULAR');
+        if (suscripcion.estado === 'ACTIVA') {
+          if (suscripcion.plan === 'EMPRESA') {
+            const pendiente = this.porEstado('PENDIENTE');
+            if (pendiente?.plan === 'EMPRESA') {
+              this.datos.db.prepare("UPDATE suscripciones SET estado='CANCELADA', fecha_cancelacion=? WHERE id=? AND tenant_id=?")
+                .run(fecha, pendiente.id, this.datos.tenantId);
+              this.datos.auditar(actorId, 'SUSCRIPCION_CANCELADA', pendiente.id, ahora);
+            }
+          }
+          this.fijarPlan('PARTICULAR');
+        }
         this.datos.auditar(actorId, 'SUSCRIPCION_CANCELADA', id, ahora);
       }
       return this.consultarResumen();
@@ -121,18 +151,20 @@ export class Suscripciones {
     }
     return this.datos.transaccion(() => {
       const suscripcion = this.obtener(id);
+      const eventoId = 'checkout-' + id;
+      if (this.datos.db.prepare("SELECT 1 FROM cobros_suscripcion WHERE canal='SIMULACION' AND evento_id=?").get(eventoId)) {
+        return this.consultarResumen();
+      }
+      if (suscripcion.estado !== 'PENDIENTE') {
+        throw new ErrorAPI(409, 'ESTADO_SUSCRIPCION_INVALIDO', 'El simulador requiere un checkout pendiente.');
+      }
       const pago: EventoPagoSuscripcion = {
-        evento_id: 'checkout-' + id,
+        evento_id: eventoId,
         suscripcion_id: id,
-        monto_clp: suscripcion.monto_clp + suscripcion.puesta_marcha_clp,
+        monto_clp: montoInicial(suscripcion, this.porEstado('ACTIVA')),
         metodo_pago_ref: 'simulacion_local',
       };
-      if (!this.confirmacionRepetida('SIMULACION', pago)) {
-        if (suscripcion.estado !== 'PENDIENTE') {
-          throw new ErrorAPI(409, 'ESTADO_SUSCRIPCION_INVALIDO', 'El simulador requiere un checkout pendiente.');
-        }
-        this.registrarPago('SIMULACION', pago, suscripcion, actorId, ahora);
-      }
+      this.registrarPago('SIMULACION', pago, suscripcion, actorId, ahora);
       return this.consultarResumen();
     });
   }
@@ -151,7 +183,7 @@ export class Suscripciones {
   }
 
   private registrarPago(
-    canal: CanalPago, pago: EventoPagoSuscripcion, suscripcion: SuscripcionRespuesta, actorId: number | null, ahora: number,
+    canal: CanalPago, pago: EventoPagoSuscripcion, suscripcion: SuscripcionFila, actorId: number | null, ahora: number,
   ): void {
     const tenantId = this.datos.tenantId;
     const tenant = this.datos.tenantPorId(tenantId);
@@ -159,13 +191,15 @@ export class Suscripciones {
       throw new ErrorAPI(409, 'ESTADO_SUSCRIPCION_INVALIDO', 'La suscripción no puede recibir pagos en su estado actual.');
     }
     const inicial = suscripcion.estado === 'PENDIENTE';
+    const activa = inicial ? this.porEstado('ACTIVA') : undefined;
+    const anterior = ampliacionAnterior(suscripcion, activa);
     const puestaMarcha = inicial ? suscripcion.puesta_marcha_clp : 0;
-    if (pago.monto_clp !== suscripcion.monto_clp + puestaMarcha) {
+    if (pago.monto_clp !== (inicial ? montoInicial(suscripcion, activa) : suscripcion.monto_clp)) {
       throw new ErrorAPI(400, 'MONTO_PAGO_INVALIDO', 'El monto confirmado no coincide con el cobro esperado.');
     }
     const fecha = new Date(ahora).toISOString();
-    const fechaRenovacion = siguienteMes(suscripcion.fecha_renovacion, ahora);
-    const metodo = pago.metodo_pago_ref ?? suscripcion.metodo_pago_ref;
+    const fechaRenovacion = anterior?.fecha_renovacion ?? siguienteMes(suscripcion.fecha_renovacion, ahora);
+    const metodo = pago.metodo_pago_ref ?? suscripcion.metodo_pago_ref ?? anterior?.metodo_pago_ref ?? null;
     this.datos.db.prepare(`
       INSERT INTO cobros_suscripcion(
         tenant_id, suscripcion_id, canal, evento_id, huella, plan, monto_clp, puesta_marcha_clp, fecha, metodo_pago_ref
@@ -202,23 +236,28 @@ export class Suscripciones {
       SELECT id, suscripcion_id, plan, monto_clp, puesta_marcha_clp, fecha, metodo_pago_ref
       FROM cobros_suscripcion WHERE tenant_id = ? ORDER BY fecha DESC, id DESC
     `).all(tenant.id);
+    const activa = this.porEstado('ACTIVA');
+    const pendiente = this.porEstado('PENDIENTE');
+    const bloques = activa?.plan === 'EMPRESA' ? bloquesEquipos(activa.plan, activa.monto_clp) : 0;
     return {
       plan_actual: tenant.plan,
-      activa: this.porEstado('ACTIVA') ?? null,
-      pendiente: this.porEstado('PENDIENTE') ?? null,
+      cupo_equipos: cupoEquipos(tenant.plan, bloques),
+      equipos_vigentes: this.datos.contarEquiposVigentes(),
+      activa: activa ? respuesta(activa) : null,
+      pendiente: pendiente ? respuesta(pendiente, activa) : null,
       cobros,
       simulacion_disponible: this.simulacionDisponible,
     };
   }
 
-  private porEstado(estado: EstadoSuscripcion): SuscripcionRespuesta | undefined {
-    return this.datos.db.prepare<[number, EstadoSuscripcion], SuscripcionRespuesta>(
+  private porEstado(estado: EstadoSuscripcion): SuscripcionFila | undefined {
+    return this.datos.db.prepare<[number, EstadoSuscripcion], SuscripcionFila>(
       'SELECT ' + CAMPOS_SUSCRIPCION + ' FROM suscripciones WHERE tenant_id = ? AND estado = ?',
     ).get(this.datos.tenantId, estado);
   }
 
-  private obtener(id: number): SuscripcionRespuesta {
-    const suscripcion = this.datos.db.prepare<[number, number], SuscripcionRespuesta>(
+  private obtener(id: number): SuscripcionFila {
+    const suscripcion = this.datos.db.prepare<[number, number], SuscripcionFila>(
       'SELECT ' + CAMPOS_SUSCRIPCION + ' FROM suscripciones WHERE tenant_id = ? AND id = ?',
     ).get(this.datos.tenantId, id);
     if (!suscripcion) throw new ErrorAPI(404, 'SUSCRIPCION_NO_ENCONTRADA', 'No se encontró la suscripción.');

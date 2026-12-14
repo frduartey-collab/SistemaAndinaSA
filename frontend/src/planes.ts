@@ -1,8 +1,9 @@
 import type { PlanTenant } from '../../backend/src/dominio'
+import { CUOTA_CLP } from '../../backend/src/tarifas'
 
 export const PLANES = {
-  PARTICULAR: { nombre: 'Particular', mensualidad: 54990, puestaEnMarcha: 0 },
-  EMPRESA: { nombre: 'Empresa', mensualidad: 600000, puestaEnMarcha: 2500000 },
+  PARTICULAR: { nombre: 'Particular', mensualidad: CUOTA_CLP.PARTICULAR, puestaEnMarcha: 0 },
+  EMPRESA: { nombre: 'Empresa', mensualidad: CUOTA_CLP.EMPRESA, puestaEnMarcha: 2500000 },
 } as const
 
 export const PESOS = new Intl.NumberFormat('es-CL', {

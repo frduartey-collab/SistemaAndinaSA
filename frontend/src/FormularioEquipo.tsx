@@ -1,5 +1,6 @@
 import { Icono } from './Icono'
 import { useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import type { ActivoActualizarSolicitud, ActivoCrearSolicitud, ActivoRespuesta, CriticidadEquipo } from '../../backend/src/dominio'
 import { useAuth } from './AuthContext'
 import { Dialogo } from './Dialogo'
@@ -159,7 +160,10 @@ export function FormularioEquipo({ equipo, borrador, alConservar, alCerrar, alGu
       <form noValidate onSubmit={guardar} aria-busy={guardando}>
         {avisoCupo && (
           <p className="aviso aviso-error" role="alert">
-            {avisoCupo} Actualiza al Plan Empresa para ampliar el cupo y gestionar varias sedes.
+            {avisoCupo}{' '}
+            {estado.tipo === 'activa' && estado.usuario.rol === 'JEFATURA'
+              ? <Link to="/suscripcion?plan=EMPRESA">Gestionar el cupo de equipos en Mi suscripción</Link>
+              : 'Pide a Jefatura que revise el cupo de la empresa.'}
           </p>
         )}
         {error && <p className="aviso aviso-error" role="alert">{error}</p>}

@@ -561,8 +561,8 @@ export async function crearAplicacion(options: Options) {
   });
   app.post('/suscripciones/checkout', autenticado, gestionarSuscripcion, (req, res) => {
     const { id } = (res.locals as Context).usuario;
-    const { plan } = solicitud<CheckoutSuscripcionSolicitud>('suscripciones', 'CheckoutSuscripcionSolicitud', req.body);
-    res.status(201).json(suscripciones.checkout(plan, id, now()));
+    const compra = solicitud<CheckoutSuscripcionSolicitud>('suscripciones', 'CheckoutSuscripcionSolicitud', req.body);
+    res.status(201).json(suscripciones.checkout(compra, id, now()));
   });
   app.post('/suscripciones/:id/cancelar', autenticado, gestionarSuscripcion, (req, res) => {
     const { id } = (res.locals as Context).usuario;

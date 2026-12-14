@@ -6,12 +6,12 @@ import type {
   PlanTenant, Tenant, UsuarioSede,
 } from './dominio.js';
 import { ErrorAPI } from './errores.js';
+import { bloquesEquipos, cupoEquipos, CUOTA_CLP } from './tarifas.js';
 import { migrarTenantsBase, migrarTenantsOperativos, migrarSedesUsuarios, TENANT_LEGADO_ID } from './tenants.js';
 
 export interface UsuarioRegistro extends UsuarioSesion { passwordHash: string }
 type UsuarioNuevo = Pick<UsuarioRegistro, 'rut' | 'nombre' | 'rol' | 'activo' | 'passwordHash'>;
 type Row = Record<string, unknown>;
-const CUPO_EQUIPOS_PARTICULAR = 15;
 const SELECCION_USUARIO = 'SELECT u.*, t.plan FROM usuarios u JOIN tenants t ON t.id = u.tenant_id';
 
 function usuario(row: Row): UsuarioRegistro {
@@ -250,20 +250,30 @@ export class Datos {
   private existenOrdenes(): boolean {
     return this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ordenes_trabajo'").get() !== undefined;
   }
+  contarEquiposVigentes(): number {
+    return this.db.prepare<[number], { total: number }>(
+      'SELECT count(*) AS total FROM activos WHERE tenant_id=? AND deleted_at IS NULL',
+    ).get(this.tenantId)!.total;
+  }
+
+  private cupoDePlan(plan: PlanTenant): number {
+    if (plan !== 'EMPRESA') return cupoEquipos(plan);
+    const existe = this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='suscripciones'").get();
+    const activa = existe ? this.db.prepare<[number], { monto_clp: number }>(
+      "SELECT monto_clp FROM suscripciones WHERE tenant_id=? AND plan='EMPRESA' AND estado='ACTIVA'",
+    ).get(this.tenantId) : undefined;
+    return cupoEquipos(plan, bloquesEquipos(plan, activa?.monto_clp ?? CUOTA_CLP.EMPRESA));
+  }
+
   crear(input: ActivoCrearSolicitud, actor: number, now: number): ActivoRespuesta {
     return this.transaccion(() => {
       this.codigoLibre(input.codigo);
       const plan = this.tenantPorId(this.tenantId)?.plan;
       const sede = input.sede_id === undefined ? this.sedeId : input.sede_id;
       this.validarSede(sede, plan);
-      if (plan === 'PARTICULAR') {
-        const { total } = this.db.prepare<[number], { total: number }>(
-          'SELECT count(*) AS total FROM activos WHERE tenant_id=? AND deleted_at IS NULL',
-        ).get(this.tenantId)!;
-        if (total >= CUPO_EQUIPOS_PARTICULAR) {
-          throw new ErrorAPI(403, 'CUPO_EQUIPOS_ALCANZADO',
-            `El plan Particular admite hasta ${CUPO_EQUIPOS_PARTICULAR} equipos vigentes.`);
-        }
+      const limite = this.cupoDePlan(plan ?? 'PARTICULAR');
+      if (this.contarEquiposVigentes() >= limite) {
+        throw new ErrorAPI(403, 'CUPO_EQUIPOS_ALCANZADO', `Alcanzaste el cupo de ${limite} equipos vigentes.`);
       }
       const result = this.db.prepare<unknown[], Row>(`INSERT INTO activos(codigo,nombre,marca,modelo,ubicacion,criticidad,
           estado,uso_acumulado_horas,fecha_alta,sede_id,tenant_id) VALUES(?,?,?,?,?,?,'OPERATIVO',0,?,?,?)`)

@@ -42,6 +42,57 @@ async function preparar(t, opciones = {}) {
 const ruta = '/suscripciones';
 const firma = cuerpo => 'sha256=' + createHmac('sha256', secreto).update(cuerpo).digest('hex');
 
+test('Empresa amplía el cupo por bloques confirmados y suma el recargo a cada renovación', async t => {
+  const f = await preparar(t, { pagoWebhookSecret: secreto, pagosSimulados: true });
+  const jefe = await f.token('jefe');
+  const checkout = (bloques_equipos, plan = 'EMPRESA') => f.api.post(ruta + '/checkout')
+    .set('Authorization', jefe).send({ plan, bloques_equipos });
+  const resumen = () => f.api.get(ruta).set('Authorization', jefe).expect(200).then(r => r.body);
+  const confirmar = (suscripcion_id, monto_clp, evento_id) => {
+    const json = JSON.stringify({ suscripcion_id, monto_clp, evento_id });
+    return f.api.post(ruta + '/webhook').type('json').set('x-sigem-signature', firma(json)).send(json);
+  };
+  const alta = n => f.api.post('/activos').set('Authorization', jefe)
+    .send({ codigo: 'EQ-' + String(n).padStart(4, '0'), nombre: 'Equipo ' + n, ubicacion: 'Nave', criticidad: 'MEDIA' });
+
+  await checkout(1, 'PARTICULAR').expect(400);
+  const { body: base } = await checkout(0).expect(201);
+  await confirmar(base.id, 3_100_000, 'empresa-base').expect(204);
+  assert.equal((await resumen()).cupo_equipos, 100);
+  const fechaBase = (await resumen()).activa.fecha_renovacion;
+  f.datos.db.prepare(`
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100)
+    INSERT INTO activos(codigo,nombre,ubicacion,criticidad,estado,fecha_alta,tenant_id)
+    SELECT printf('EQ-%04d',i), 'Equipo', 'Nave', 'MEDIA','OPERATIVO','2026-01-31',? FROM n
+  `).run(f.propia.id);
+  assert.equal((await alta(101).expect(403)).body.codigo, 'CUPO_EQUIPOS_ALCANZADO');
+
+  const { body: ampliacion } = await checkout(1).expect(201);
+  assert.equal(ampliacion.monto_inicial_clp, 100_000);
+  assert.equal(ampliacion.monto_clp, 700_000);
+  assert.equal((await checkout(1).expect(201)).body.id, ampliacion.id);
+  await checkout(2).expect(409);
+  await confirmar(ampliacion.id, 700_000, 'monto-incorrecto').expect(400);
+  await alta(101).expect(403);
+  await confirmar(ampliacion.id, 100_000, 'empresa-bloque-1').expect(204);
+  await confirmar(ampliacion.id, 100_000, 'empresa-bloque-1').expect(204);
+  const ampliada = await resumen();
+  assert.equal(ampliada.cupo_equipos, 150);
+  assert.equal(ampliada.activa.fecha_renovacion, fechaBase);
+  assert.equal(ampliada.cobros.length, 2);
+  await alta(101).expect(201);
+  assert.equal((await resumen()).equipos_vigentes, 101);
+  await confirmar(ampliacion.id, 100_000, 'empresa-renovacion-invalida').expect(400);
+  await confirmar(ampliacion.id, 700_000, 'empresa-renovacion').expect(204);
+
+  const { body: ampliacion2 } = await checkout(2).expect(201);
+  assert.equal(ampliacion2.monto_inicial_clp, 100_000);
+  await f.api.post(ruta + '/' + ampliacion2.id + '/simular-pago').set('Authorization', jefe).expect(200);
+  assert.equal((await resumen()).cupo_equipos, 200);
+  const otra = await f.api.get(ruta).set('Authorization', await f.token('ajeno')).expect(200);
+  assert.equal(otra.body.cupo_equipos, 15);
+});
+
 test('Solo Jefatura consulta y cambia su propia suscripción, con simulación deshabilitada por defecto', async t => {
   const f = await preparar(t);
   const jefe = await f.token('jefe');
@@ -54,7 +105,10 @@ test('Solo Jefatura consulta y cambia su propia suscripción, con simulación de
   }
   const consulta = await f.api.get(ruta).set('Authorization', jefe).expect(200);
   assert(esquema('suscripciones', 'ResumenSuscripcion')(consulta.body));
-  assert.deepEqual(consulta.body, { plan_actual: 'PARTICULAR', activa: null, pendiente: null, cobros: [], simulacion_disponible: false });
+  assert.deepEqual(consulta.body, {
+    plan_actual: 'PARTICULAR', cupo_equipos: 15, equipos_vigentes: 0,
+    activa: null, pendiente: null, cobros: [], simulacion_disponible: false,
+  });
   await f.api.post(ruta + '/checkout').set('Authorization', jefe).send({ plan: 'EMPRESA', tarjeta: 'sintetica' }).expect(400);
 
   const checkout = () => f.api.post(ruta + '/checkout').set('Authorization', jefe).send({ plan: 'EMPRESA' }).expect(201);

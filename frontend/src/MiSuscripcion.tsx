@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import type { ResumenSuscripcion, SuscripcionRespuesta } from '../../backend/src/dominio'
+import { EQUIPOS_POR_BLOQUE, MAX_BLOQUES_EQUIPOS, PRECIO_BLOQUE_EQUIPOS_CLP, cupoEquipos } from '../../backend/src/tarifas'
 import { useAuth } from './AuthContext'
 import { Dialogo } from './Dialogo'
 import { Icono } from './Icono'
@@ -19,6 +20,7 @@ export function MiSuscripcion() {
   const [cargando, setCargando] = useState(true)
   const [revision, setRevision] = useState(0)
   const [accion, setAccion] = useState<Accion | null>(null)
+  const [bloquesNuevos, setBloquesNuevos] = useState('0')
   const [cancelacion, setCancelacion] = useState<SuscripcionRespuesta | null>(null)
   const [aviso, setAviso] = useState('')
   const [errorCarga, setErrorCarga] = useState('')
@@ -29,6 +31,21 @@ export function MiSuscripcion() {
   const planElegido = leerPlan(parametros) ?? resumen?.plan_actual ?? 'PARTICULAR'
   const planActual = resumen?.plan_actual
   const deshabilitado = cargando || accion !== null
+  const empresaElegida = planElegido === 'EMPRESA'
+  const mismoPlanActivo = resumen?.activa?.plan === planElegido
+  const esAmpliacion = empresaElegida && mismoPlanActivo
+  const bloquesVigentes = esAmpliacion ? resumen?.activa?.bloques_equipos ?? 0 : 0
+  const maximoNuevos = MAX_BLOQUES_EQUIPOS - bloquesVigentes
+  const cantidadNueva = Number(bloquesNuevos)
+  const esCantidadValida = /^\d+$/.test(bloquesNuevos) && Number.isInteger(cantidadNueva)
+    && cantidadNueva >= 0 && cantidadNueva <= maximoNuevos
+  const puedeContratar = empresaElegida
+    ? esCantidadValida && (!esAmpliacion || cantidadNueva > 0)
+    : !mismoPlanActivo
+  const nuevosParaCotizar = empresaElegida && esCantidadValida ? cantidadNueva : 0
+  const totalBloques = bloquesVigentes + nuevosParaCotizar
+  const equiposCotizados = cupoEquipos(planElegido, totalBloques)
+  const mensualidadCotizada = PLANES[planElegido].mensualidad + totalBloques * PRECIO_BLOQUE_EQUIPOS_CLP
 
   useEffect(() => {
     const controlador = new AbortController()
@@ -68,7 +85,7 @@ export function MiSuscripcion() {
 
   async function ejecutar(operacion: Accion, suscripcion?: SuscripcionRespuesta) {
     if (ocupado.current || cargando || !resumen || estado.tipo !== 'activa' || estado.usuario.rol !== 'JEFATURA') return
-    if (operacion === 'checkout' && (resumen.pendiente || resumen.activa?.plan === planElegido)) return
+    if (operacion === 'checkout' && (resumen.pendiente || !puedeContratar)) return
     if (operacion === 'simular' && (!resumen.simulacion_disponible || !suscripcion || resumen.pendiente?.id !== suscripcion.id)) return
 
     ocupado.current = true
@@ -78,10 +95,12 @@ export function MiSuscripcion() {
     try {
       if (operacion === 'checkout') {
         const pendiente = await solicitar<SuscripcionRespuesta>('/suscripciones/checkout', {
-          method: 'POST', body: JSON.stringify({ plan: planElegido }),
+          method: 'POST',
+          body: JSON.stringify({ plan: planElegido, ...(empresaElegida ? { bloques_equipos: totalBloques } : {}) }),
         })
         setResumen({ ...resumen, pendiente })
-        setAviso('Solicitud creada. El plan se mantiene hasta que se confirme el pago.')
+        setBloquesNuevos('0')
+        setAviso('Solicitud creada. Los cambios se aplicarán al confirmar el pago.')
         requestAnimationFrame(() => titulo.current?.focus())
       } else if (suscripcion) {
         const endpoint = operacion === 'simular' ? 'simular-pago' : 'cancelar'
@@ -91,7 +110,7 @@ export function MiSuscripcion() {
         setResumen(actualizado)
         setCancelacion(null)
         setAviso(operacion === 'simular'
-          ? 'Pago simulado confirmado. Plan actual ' + PLANES[actualizado.plan_actual].nombre + '.'
+          ? `Pago simulado confirmado. El Plan ${PLANES[actualizado.plan_actual].nombre} admite hasta ${actualizado.cupo_equipos} equipos.`
           : suscripcion.estado === 'ACTIVA' ? 'Suscripción cancelada. Ahora tienes el Plan Particular.' : 'Solicitud cancelada.')
         requestAnimationFrame(() => titulo.current?.focus())
       }
@@ -115,7 +134,6 @@ export function MiSuscripcion() {
   }
 
   const datosPlan = PLANES[planElegido]
-  const yaActivo = resumen?.activa?.plan === planElegido
   const actividad = accion === 'checkout' ? 'Creando solicitud…'
     : accion === 'simular' ? 'Simulando el pago…' : accion === 'cancelar' ? 'Cancelando…' : ''
 
@@ -140,6 +158,7 @@ export function MiSuscripcion() {
             <section className="panel estado-pagina suscripcion-tarjeta" aria-labelledby="suscripcion-actual">
               <h2 id="suscripcion-actual">Plan actual</h2>
               <p className="suscripcion-plan">{PLANES[resumen.plan_actual].nombre}</p>
+              <p className="ayuda">Equipos vigentes <strong>{resumen.equipos_vigentes} de {resumen.cupo_equipos}</strong></p>
               {resumen.activa ? (
                 <>
                   <DatosSuscripcion suscripcion={resumen.activa} />
@@ -156,6 +175,7 @@ export function MiSuscripcion() {
                 <h2 id="suscripcion-pendiente">Solicitud pendiente</h2>
                 <p className="suscripcion-plan">{PLANES[resumen.pendiente.plan].nombre}</p>
                 <DatosSuscripcion suscripcion={resumen.pendiente} />
+                <p className="ayuda">El cupo solicitado quedará disponible al confirmar el pago.</p>
                 {resumen.simulacion_disponible ? (
                   <p className="ayuda">El modo de prueba no procesa tarjetas ni cargos reales.</p>
                 ) : <p className="ayuda">En espera de confirmación de pago. La simulación está deshabilitada.</p>}
@@ -174,23 +194,44 @@ export function MiSuscripcion() {
               </section>
             ) : (
               <section className="panel estado-pagina suscripcion-tarjeta" aria-labelledby="suscripcion-contratar">
-                <h2 id="suscripcion-contratar">Contratar un plan</h2>
+                <h2 id="suscripcion-contratar">{esAmpliacion ? 'Ampliar el Plan Empresa' : 'Contratar un plan'}</h2>
                 <form className="suscripcion-tarjeta" aria-busy={accion === 'checkout'} onSubmit={iniciarCheckout}>
                   <div className="campo">
                     <label htmlFor="suscripcion-plan-elegido">Plan para contratar</label>
                     <select id="suscripcion-plan-elegido" value={planElegido} disabled={deshabilitado}
-                      onChange={(evento) => setParametros({ plan: evento.target.value }, { replace: true })}>
+                      onChange={(evento) => {
+                        setBloquesNuevos('0')
+                        setParametros({ plan: evento.target.value }, { replace: true })
+                      }}>
                       <option value="PARTICULAR">Particular</option>
                       <option value="EMPRESA">Empresa</option>
                     </select>
                   </div>
-                  <p className="suscripcion-monto"><strong>{PESOS.format(datosPlan.mensualidad)}</strong> CLP al mes</p>
-                  <p className="ayuda">{datosPlan.puestaEnMarcha > 0
-                    ? 'Puesta en marcha por primera activación: ' + PESOS.format(datosPlan.puestaEnMarcha) + ' CLP.'
-                    : 'Activación sin costo.'}</p>
-                  {yaActivo && <p className="ayuda">Ya tienes una suscripción activa a este plan.</p>}
-                  <button type="submit" className="boton boton-primario" disabled={deshabilitado || yaActivo}>
-                    <Icono nombre="siguiente" />{accion === 'checkout' ? 'Creando solicitud…' : 'Iniciar checkout'}
+                  {empresaElegida && (
+                    <div className="campo">
+                      <label htmlFor="suscripcion-bloques">Bloques de equipos que quieres añadir</label>
+                      <input id="suscripcion-bloques" type="number" min="0" max={maximoNuevos} step="1"
+                        value={bloquesNuevos} onChange={(evento) => setBloquesNuevos(evento.target.value)}
+                        disabled={deshabilitado || maximoNuevos === 0} required
+                        aria-describedby="suscripcion-bloques-ayuda" />
+                      <p className="ayuda" id="suscripcion-bloques-ayuda">{maximoNuevos === 0
+                        ? 'Ya alcanzaste el máximo de bloques.'
+                        : `Cada bloque ofrece ${EQUIPOS_POR_BLOQUE} cupos por ${PESOS.format(PRECIO_BLOQUE_EQUIPOS_CLP)} CLP al mes.`}</p>
+                    </div>
+                  )}
+                  <div aria-live="polite">
+                    <p className="suscripcion-monto"><strong>{PESOS.format(mensualidadCotizada)}</strong> CLP al mes</p>
+                    <p className="ayuda">Hasta {equiposCotizados} equipos vigentes.</p>
+                    {esAmpliacion && nuevosParaCotizar > 0 && (
+                      <p className="ayuda">Pagarás {PESOS.format(nuevosParaCotizar * PRECIO_BLOQUE_EQUIPOS_CLP)} CLP por los bloques nuevos del período actual. La próxima renovación incluye el total mensual.</p>
+                    )}
+                  </div>
+                  {!esAmpliacion && !mismoPlanActivo && <p className="ayuda">{datosPlan.puestaEnMarcha > 0
+                    ? `Puesta en marcha por primera activación de Empresa de ${PESOS.format(datosPlan.puestaEnMarcha)} CLP.`
+                    : 'Activación sin costo.'}</p>}
+                  {mismoPlanActivo && !empresaElegida && <p className="ayuda">Ya tienes una suscripción activa a este plan.</p>}
+                  <button type="submit" className="boton boton-primario" disabled={deshabilitado || !puedeContratar}>
+                    <Icono nombre="siguiente" />{accion === 'checkout' ? 'Creando solicitud…' : esAmpliacion ? 'Solicitar ampliación' : 'Iniciar checkout'}
                   </button>
                 </form>
               </section>
@@ -227,7 +268,9 @@ export function MiSuscripcion() {
       {cancelacion && (
         <Dialogo titulo={cancelacion.estado === 'ACTIVA' ? 'Cancelar suscripción' : 'Cancelar solicitud'}
           ocupado={accion === 'cancelar'} alCerrar={() => setCancelacion(null)}>
-          <p>¿Confirmas la cancelación del plan {PLANES[cancelacion.plan].nombre}?</p>
+          <p>{cancelacion.estado === 'ACTIVA'
+            ? `¿Confirmas la cancelación del plan ${PLANES[cancelacion.plan].nombre}?`
+            : '¿Confirmas la cancelación de esta solicitud?'}</p>
           <p>{cancelacion.estado === 'ACTIVA' ? 'Tu organización quedará en el Plan Particular.' : 'Tu plan actual seguirá activo.'}</p>
           {errorAccion && <p className="aviso aviso-error" role="alert">{errorAccion}</p>}
           {errorCarga && <p className="aviso aviso-error" role="alert">{errorCarga}</p>}
@@ -249,6 +292,12 @@ function DatosSuscripcion({ suscripcion }: { suscripcion: SuscripcionRespuesta }
   return (
     <dl className="orden-datos">
       <div><dt>Mensualidad</dt><dd>{PESOS.format(suscripcion.monto_clp)} CLP</dd></div>
+      {suscripcion.plan === 'EMPRESA' && (
+        <div><dt>Cupo de equipos</dt><dd>{cupoEquipos(suscripcion.plan, suscripcion.bloques_equipos)}</dd></div>
+      )}
+      {suscripcion.monto_inicial_clp !== null && (
+        <div><dt>Monto por confirmar</dt><dd>{PESOS.format(suscripcion.monto_inicial_clp)} CLP</dd></div>
+      )}
       {suscripcion.puesta_marcha_clp > 0 && (
         <div><dt>Puesta en marcha</dt><dd>{PESOS.format(suscripcion.puesta_marcha_clp)} CLP</dd></div>
       )}

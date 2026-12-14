@@ -151,6 +151,8 @@ Empresa puede comparar sedes desde el consolidado y filtrar el informe por una s
 
 Desde la landing se preselecciona el plan y, después de ingresar con Jefatura, se puede iniciar el checkout en Mi suscripción. Las tarifas se fijan en el servidor. Particular cuesta $54.990 CLP mensuales. Empresa cuesta $600.000 CLP mensuales, con $2.500.000 CLP de puesta en marcha en la primera activación pagada. La pantalla muestra la suscripción actual, la renovación, el historial y la cancelación.
 
+Empresa incluye 100 equipos vigentes por cliente, considerando todas sus sedes. En Mi suscripción, Jefatura puede sumar bloques de 50 cupos por $100.000 CLP mensuales cada uno. Para una suscripción activa, la confirmación de la ampliación cobra el importe de los bloques nuevos del ciclo en curso, sin prorrateo. La fecha de renovación se conserva y los cobros siguientes usan la nueva mensualidad. Mientras el pago esté pendiente, se aplica el cupo anterior. Los clientes por encima de su cupo conservan sus equipos y pueden volver a crear cuando queden cupos libres.
+
 Para probar el checkout local, define `SIGEM_PAGOS_SIMULADOS=1` en `.env` y reinicia la API. Luego elige el plan, inicia el checkout y pulsa Simular pago. Para recibir confirmaciones de un integrador, `SIGEM_WEBHOOK_PAGO_SECRET` habilita el webhook firmado descrito en el contrato y debe tener al menos 32 bytes. La confirmación válida registra el cobro y actualiza el plan en una transacción. Reenviar el mismo evento no duplica el cobro. Al cancelar una suscripción activa, la organización vuelve a Particular y conserva sus registros. El procesamiento de cargos reales requiere conectar una pasarela de pago.
 
 ## Acceso por sede e integración ERP

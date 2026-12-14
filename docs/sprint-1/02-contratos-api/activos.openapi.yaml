@@ -94,6 +94,8 @@ paths:
       description: |
         En Particular se permiten hasta 15 equipos vigentes por cliente. Una sede
         opcional requiere Empresa y debe pertenecer al mismo cliente.
+        El cupo de equipos vigentes se aplica por cliente entre todas sus sedes. Particular
+        admite 15 equipos. Empresa incluye 100 más 50 por cada bloque confirmado.
       requestBody: &cuerpoCrearActivo
         required: true
         content:

@@ -23,7 +23,12 @@ paths:
       description: |
         Cuota mensual en CLP de 54990 para Particular y 600000 para Empresa. La primera
         activación pagada de Empresa tiene puesta en marcha de 2500000 CLP.
-        Repetir el checkout del mismo plan pendiente devuelve ese registro.
+        Empresa incluye 100 equipos vigentes. Cada bloque total solicitado agrega 50 cupos
+        por 100000 CLP a la cuota mensual. Una suscripción Empresa activa puede ampliar
+        sus cupos mediante otro checkout. El cupo vigente cambia al confirmarse el pago.
+        Una ampliación cobra únicamente los nuevos bloques del ciclo en curso, sin
+        prorrateo, y conserva la fecha de renovación. El total mensual rige al renovar.
+        Repetir el checkout con el mismo plan y número de bloques devuelve ese registro.
       requestBody:
         required: true
         content:
@@ -39,7 +44,7 @@ paths:
         "401": { $ref: "#/components/responses/NoAutorizado" }
         "403": { $ref: "#/components/responses/SinPermiso" }
         "409":
-          description: CHECKOUT_PENDIENTE o PLAN_YA_ACTIVO.
+          description: CHECKOUT_PENDIENTE o PLAN_YA_ACTIVO. El checkout Empresa activo solo admite aumentos.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorRespuesta" }
@@ -47,7 +52,7 @@ paths:
     post:
       operationId: cancelarSuscripcion
       summary: Cancelar un checkout o una suscripción de la empresa
-      description: Una suscripción activa vuelve al plan Particular. Cancelar un checkout pendiente conserva el plan actual. La operación se puede repetir.
+      description: Una suscripción activa vuelve al plan Particular y cancela cualquier ampliación pendiente de Empresa. Cancelar un checkout pendiente conserva el plan actual. La operación se puede repetir.
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
       responses:
@@ -83,8 +88,8 @@ paths:
         calculada con HMAC-SHA-256 sobre los bytes exactos del JSON UTF-8.
         El servidor obtiene la empresa y el plan desde suscripcion_id.
         Un evento repetido con los mismos datos se reconoce sin duplicar el
-        cobro. El monto debe coincidir con la cuota y la puesta en marcha
-        del checkout pendiente, o con la cuota para una renovación.
+        cobro. El monto debe coincidir con monto_inicial_clp para un checkout
+        pendiente, o con monto_clp para una renovación.
       security:
         - firmaPago: []
       requestBody:
@@ -170,14 +175,31 @@ components:
       required: [plan]
       properties:
         plan: { $ref: "#/components/schemas/PlanTenant" }
+        bloques_equipos:
+          type: integer
+          minimum: 0
+          maximum: 198
+          default: 0
+          description: Total de bloques de 50 equipos que se contratarán con el plan Empresa.
+      if:
+        properties:
+          plan: { const: PARTICULAR }
+      then:
+        properties:
+          bloques_equipos: { const: 0 }
     SuscripcionRespuesta:
       type: object
       additionalProperties: false
-      required: [id, plan, estado, monto_clp, fecha_renovacion, metodo_pago_ref, puesta_marcha_clp]
+      required: [id, plan, estado, monto_clp, fecha_renovacion, metodo_pago_ref, puesta_marcha_clp, bloques_equipos, monto_inicial_clp]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         plan: { $ref: "#/components/schemas/PlanTenant" }
         estado: { $ref: "#/components/schemas/EstadoSuscripcion" }
+        bloques_equipos: { type: integer, minimum: 0, maximum: 198 }
+        monto_inicial_clp:
+          type: [integer, "null"]
+          minimum: 1
+          description: Total a confirmar para el checkout pendiente, incluido cualquier cargo de puesta en marcha.
         monto_clp:
           $ref: "#/components/schemas/Pesos"
           description: Cuota mensual sin la puesta en marcha.
@@ -207,9 +229,11 @@ components:
     ResumenSuscripcion:
       type: object
       additionalProperties: false
-      required: [plan_actual, activa, pendiente, cobros, simulacion_disponible]
+      required: [plan_actual, activa, pendiente, cobros, simulacion_disponible, cupo_equipos, equipos_vigentes]
       properties:
         plan_actual: { $ref: "#/components/schemas/PlanTenant" }
+        cupo_equipos: { type: integer, minimum: 15, maximum: 10000 }
+        equipos_vigentes: { type: integer, minimum: 0, maximum: 10000 }
         activa:
           oneOf:
             - { $ref: "#/components/schemas/SuscripcionRespuesta" }

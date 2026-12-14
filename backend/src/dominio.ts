@@ -11,7 +11,7 @@ export interface SedeSolicitud { nombre: string; direccion: string }
 export interface SedeRespuesta extends SedeSolicitud { id: number }
 
 export type EstadoSuscripcion = 'PENDIENTE' | 'ACTIVA' | 'CANCELADA';
-export interface CheckoutSuscripcionSolicitud { plan: PlanTenant }
+export interface CheckoutSuscripcionSolicitud { plan: PlanTenant; bloques_equipos?: number }
 export interface SuscripcionRespuesta {
   id: number;
   plan: PlanTenant;
@@ -20,6 +20,8 @@ export interface SuscripcionRespuesta {
   fecha_renovacion: string | null;
   metodo_pago_ref: string | null;
   puesta_marcha_clp: number;
+  bloques_equipos: number;
+  monto_inicial_clp: number | null;
 }
 export interface CobroSuscripcion {
   id: number;
@@ -32,6 +34,8 @@ export interface CobroSuscripcion {
 }
 export interface ResumenSuscripcion {
   plan_actual: PlanTenant;
+  cupo_equipos: number;
+  equipos_vigentes: number;
   activa: SuscripcionRespuesta | null;
   pendiente: SuscripcionRespuesta | null;
   cobros: CobroSuscripcion[];
